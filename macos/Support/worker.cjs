@@ -41,7 +41,7 @@ const send = (e) => process.stdout.write(JSON.stringify(e) + '\n')
 const safe = (s, n = 170) =>
   String(s || '')
     .replaceAll(home, '~')
-    .replace(/Bearer +[^\\s]+/gi, '…')
+    .replace(/\bBearer\s+\S+/gi, '…')
     .replace(
       /https?:\/\/\S+|(?:sediment|file):\/\/\S+|\b(?:voice|file|task|sk)[-_][\w.-]+|[a-zA-Z0-9_=-]{28,}/g,
       '…',
@@ -71,7 +71,6 @@ let child,
   interruptTimer,
   stage = -1,
   lastLine = '',
-  lastOutput = '',
   errHint = ''
 function atomic(f, obj) {
   let t = f + '.' + process.pid
@@ -213,7 +212,9 @@ function receiveEvent(ev) {
   if (ev.type === 'turn.started') update(0, 'Codex 已连接，正在读取选题和制作要求')
   if (ev.type === 'turn.failed' || ev.type === 'error') {
     const msg = ev.error?.message || ev.message || ''
-    if (!/reconnecting/i.test(msg)) errHint = safe(msg)
+    // The remote error may quote the prompt, a path or an authorization header.
+    if (/not logged|login|sign in|unauthorized/i.test(msg)) errHint = '请先登录本机 Codex。'
+    else if (/quota|usage limit|rate limit/i.test(msg)) errHint = '请检查账号额度和用量限制。'
   }
   if (ev.type === 'item.started') {
     const cmd = item.command || ''
@@ -226,8 +227,7 @@ function receiveEvent(ev) {
     else if (/studio\.cjs[^;\n]{0,30}\sstill\b/.test(cmd)) update(2, '正在抽查分镜画面')
   }
   if (ev.type === 'item.completed' && item.type === 'agent_message' && item.text) {
-    lastOutput = safe(item.text, 270)
-    if (stage < 4 && lastOutput.length > 4) send({ type: 'note', message: lastOutput })
+    if (stage < 4) send({ type: 'note', message: '已收到制作进度，正在核对工程文件。' })
   }
 }
 function run(bin, args, input, asCodex = false) {
@@ -435,7 +435,7 @@ async function start(request) {
       return false
     }
   }
-  requireThat(file(docfile), '未生成可用工程。' + lastOutput)
+  requireThat(file(docfile), '未生成可用工程。')
   const doc = read(docfile),
     duration = doc.parts.reduce((n, p) => n + p.seconds, 0)
   requireThat(doc.chapters?.length > 0 && duration > 0, '工程脚本不完整。')
@@ -443,9 +443,9 @@ async function start(request) {
   const preferred = req.kind === 'draft' ? ['无声预演.mp4', '预演.mp4', ...videos] : videos
   const output = preferred.map((f) => join(out, f)).find(file)
   const scripts = ['字幕.srt', '脚本与分镜.md'].every((f) => file(join(out, f)))
-  if (req.kind === 'text') requireThat(scripts, '未找到完整脚本和字幕。' + lastOutput)
+  if (req.kind === 'text') requireThat(scripts, '未找到完整脚本和字幕。')
   if (req.kind !== 'text') {
-    requireThat(output, '还没有生成可播放的 MP4。' + lastOutput)
+    requireThat(output, '还没有生成可播放的 MP4。')
     const probe = JSON.parse(
       execFileSync(
         exe('ffprobe'),

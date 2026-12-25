@@ -66,6 +66,18 @@ async function main() {
     const state = JSON.parse(fs.readFileSync(path.join(first.folder, '.workshop.json'), 'utf8'))
     assert(!('request' in state))
     assert(!JSON.stringify(state).includes('example-only-do-not-persist'))
+    // An error from local scene code must not leave an authorization header in the library.
+    const fixture = path.join(root, 'error-fixture')
+    fs.mkdirSync(fixture)
+    fs.copyFileSync(path.join(first.folder, 'episode.json'), path.join(fixture, 'episode.json'))
+    fs.writeFileSync(path.join(fixture, 'scene.cjs'), "throw Error('Error: Bearer sample-only')")
+    const failed = await test({ source: fixture, action: 'export', kind: 'draft' })
+    assert.equal(failed.last.type, 'failed')
+    const saved = JSON.parse(fs.readFileSync(path.join(failed.folder, '.workshop.json'), 'utf8'))
+    for (const message of [failed.last.message, saved.note]) {
+      assert(message.includes('Error:'))
+      assert(!message.includes('sample-only'))
+    }
     const before = fs.statSync(movie)
     const bad = await test({ source: os.homedir(), action: 'export' })
     assert.equal(bad.last.type, 'failed')
@@ -85,7 +97,7 @@ async function main() {
     assert(fs.existsSync(path.join(preview.folder, '成片/无声预演.mp4')))
     assert.equal(fs.statSync(movie).mtimeMs, before.mtimeMs)
     console.log(
-      'PASS · 1080p / 540 frames · subtitles · full decode · source bounds · cancel · previous version preserved',
+      'PASS · 1080p / 540 frames · subtitles · full decode · error redaction · source bounds · cancel · previous version preserved',
     )
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
