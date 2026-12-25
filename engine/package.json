@@ -1,0 +1,14 @@
+{
+  "name": "scimotion-renderer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Render narrated science explainers from a timeline and a Canvas scene",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test tests/*.test.cjs"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

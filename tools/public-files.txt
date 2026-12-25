@@ -1,0 +1,43 @@
+# One exact Git path per line. Append two spaces and the reviewed SHA-256 for binary files.
+.editorconfig
+.gitattributes
+.github/ISSUE_TEMPLATE/bug_report.md
+.github/ISSUE_TEMPLATE/feature_request.md
+.github/pull_request_template.md
+.github/workflows/ci.yml
+.gitignore
+CHANGELOG.md
+CONTRIBUTING.md
+LICENSE
+Makefile
+NOTICE
+README.en.md
+README.md
+SECURITY.md
+docs/ARCHITECTURE.md
+docs/PUBLISHING.md
+docs/images/demo.gif  b4aac0a99535d7eec03b658c84b34a2325cd348d00a63f51062084b40793cf48
+docs/images/icon.png  956de265d06e87abc777e3e7ab18b18b249c2cac8ee5d16616f51576b069947d
+docs/images/workshop.png  9c4ae5f843f7106e84c4e80f2364500bcd636998d2a87e8b811ce59e4f09aa86
+engine/GUIDE.md
+engine/assets/starter/episode.json
+engine/assets/starter/scene.cjs
+engine/package-lock.json
+engine/package.json
+engine/scripts/ink.cjs
+engine/scripts/studio.cjs
+engine/tests/studio.test.cjs
+macos/Sources/Inspector.swift
+macos/Sources/Main.swift
+macos/Sources/Model.swift
+macos/Sources/Workspace.swift
+macos/Support/Info.plist
+macos/Support/icon.cjs
+macos/Support/render.sb
+macos/Support/worker.cjs
+macos/Tests/verify.cjs
+macos/build.sh
+tools/check_public.py
+tools/package.sh
+tools/public-files.txt
+tools/test_public.py

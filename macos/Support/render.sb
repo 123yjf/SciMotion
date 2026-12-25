@@ -1,0 +1,7 @@
+(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(allow file-write* (subpath (param "PROJECT")) (literal "/dev/null"))
+(deny file-read-data (subpath (string-append (param "HOMEPATH") "/.codex")) (subpath (string-append (param "HOMEPATH") "/.ssh")) (subpath (string-append (param "HOMEPATH") "/.aws")))
+(allow file-read-data (subpath (param "ENGINE")) (subpath (param "RESOURCE")) (subpath (param "PROJECT")))
