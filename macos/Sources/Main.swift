@@ -158,9 +158,45 @@ import SwiftUI
     }
   #endif
 }
+private struct TerminalInput: Decodable {
+  let topic: String
+  var material: String?, duration: String?, audio: String?, voiceIndex: Int?
+}
 @main enum Launch {
   @MainActor static func main() {
     let application = NSApplication.shared
+    let flags = Array(CommandLine.arguments.dropFirst())
+    if flags.first == "--make-video" {
+      // A deliberate terminal invocation uses the same production controller as the form.
+      guard flags == ["--make-video", "--allow-online"],
+        let data = try? FileHandle.standardInput.readToEnd(),
+        let payload = try? JSONDecoder().decode(TerminalInput.self, from: data),
+        !payload.topic.isEmpty, payload.topic.count <= 450,
+        let audio = Voice(rawValue: payload.audio ?? "full")
+      else {
+        print("请通过标准输入提供选题，并显式传入 --make-video --allow-online。")
+        exit(64)
+      }
+      application.setActivationPolicy(.prohibited)
+      let desk = Desk.shared
+      desk.terminal = true
+      desk.topic = payload.topic
+      desk.material = payload.material ?? ""
+      desk.voice = audio
+      desk.duration = payload.duration ?? "约 60 秒"
+      desk.voiceIndex = payload.voiceIndex ?? 0
+      guard desk.voiceIndex >= 0, desk.durations.contains(desk.duration) else {
+        print("片长或声音选择无效")
+        exit(64)
+      }
+      desk.compose("new")
+      guard desk.inProgress else {
+        print("无法启动，请检查运行依赖与作品库。")
+        exit(1)
+      }
+      application.run()
+      return
+    }
     let delegate = WorkshopApp()
     application.setActivationPolicy(.regular)
     application.delegate = delegate

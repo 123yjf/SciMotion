@@ -32,7 +32,7 @@ jobs:
 
   desktop:
     name: Apple Silicon app and bundled renderer
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 20
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"

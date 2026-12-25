@@ -311,6 +311,7 @@ struct MovieDesk: View {
   let p: Project
   @State private var pane = 0
   @State private var confirmExport = false
+  @State private var reviewAudio = false
   var body: some View {
     GeometryReader { geo in
       VStack(alignment: .leading, spacing: 0) {
@@ -348,7 +349,16 @@ struct MovieDesk: View {
             Text(sizeText(p.movie))
           }
           Spacer()
-          if p.hasScene && p.movie != nil {
+          if p.needsAudio && p.hasScene {
+            Button("取回原音轨") { desk.compose("recover") }.disabled(desk.inProgress).help(
+              "只取回原任务，不提交新的声音请求")
+          } else if p.hasScene && p.movie != nil {
+            if !p.passages.isEmpty {
+              Button("试听与重录") {
+                desk.player.pause()
+                reviewAudio = true
+              }.disabled(desk.inProgress)
+            }
             Button {
               confirmExport = true
             } label: {
@@ -396,14 +406,15 @@ struct MovieDesk: View {
           FilesView(p: p, desk: desk)
         }
       }.padding(.horizontal, 24).padding(.bottom, 10)
-    }.alert("在副本中重新导出？", isPresented: $confirmExport) {
-      Button("取消", role: .cancel) {}
-      Button("重新导出") { desk.compose("export") }
-    } message: {
-      Text(
-        p.audio == "none"
-          ? "本机将运行此工程的动画脚本并生成带字幕的无声视频。仅继续处理可信工程。" : "本机将运行此工程的动画脚本并使用现有声音。仅继续处理可信工程。")
-    }
+    }.sheet(isPresented: $reviewAudio) { PassageReview(desk: desk, project: p) }
+      .alert("在副本中重新导出？", isPresented: $confirmExport) {
+        Button("取消", role: .cancel) {}
+        Button("重新导出") { desk.compose("export") }
+      } message: {
+        Text(
+          p.audio == "none"
+            ? "本机将运行此工程的动画脚本并生成带字幕的无声视频。仅继续处理可信工程。" : "本机将运行此工程的动画脚本并使用现有声音。仅继续处理可信工程。")
+      }
   }
 }
 struct FilesView: View {
@@ -478,5 +489,56 @@ struct StudioView: View {
       .onReceive(
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
       ) { _ in desk.refresh() }
+  }
+}
+
+struct PassageReview: View {
+  @ObservedObject var desk: Desk
+  let project: Project
+  @Environment(\.dismiss) var dismiss
+  @State private var selected = 0
+  @State private var words = ""
+  @State private var audio: AVPlayer?
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack {
+        Text("试听与分段重录").font(.title2.bold())
+        Spacer()
+        Button("关闭") { dismiss() }
+      }
+      if project.passages.indices.contains(selected) {
+        let part = project.passages[selected]
+        HStack {
+          Picker("段落", selection: $selected) {
+            ForEach(project.passages.indices, id: \.self) { i in
+              Text(project.passages[i].title).tag(i)
+            }
+          }.frame(width: 168)
+          Button("试听") {
+            audio?.pause()
+            audio = AVPlayer(url: part.file)
+            audio?.play()
+          }
+          Button("停止") { audio?.pause() }
+        }
+        Text("只改需要纠正的台词。每行对应原有的一条字幕，尽量保持字数相近。").foregroundStyle(Color.quiet)
+        TextEditor(text: $words).font(.body).padding(9).background(Color.white).frame(height: 180)
+        HStack {
+          Text("重录将使用声音额度，并保留当前工程。").font(.caption)
+          Spacer()
+          Button("只重录这一段") {
+            audio?.pause()
+            dismiss()
+            DispatchQueue.main.async { desk.retake(part, words: words) }
+          }.disabled(words == part.words || words.isEmpty || desk.inProgress)
+        }
+      }
+    }.padding(24).frame(width: 550)
+      .onAppear { words = project.passages.first?.words ?? "" }
+      .onChange(of: selected) { _, i in
+        audio?.pause()
+        words = project.passages[i].words
+      }
+      .onDisappear { audio?.pause() }
   }
 }

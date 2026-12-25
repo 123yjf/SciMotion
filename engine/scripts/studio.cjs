@@ -317,16 +317,21 @@ async function main() {
     ctx.save()
     ctx.fillStyle = '#f4f2ea'
     ctx.fillRect(0, 0, 1920, 1080)
+    pen.beginFrame()
     const controls = scene(t, chapter, cover) || {}
     if (!controls.noTitle) ink.title(pen, t, chapter, controls.dark || 0)
     if (!cover && sub) ink.subtitle(pen, sub[2])
     ctx.restore()
+  }
+  const reportLabels = () => {
+    if (pen.hiddenLabels()) console.log('隐藏标注 ' + pen.hiddenLabels())
   }
   if (op === 'still') {
     const t = Number(options[0] || 0)
     check(t >= 0 && t < total, '时间超出片长')
     const cover = options.includes('cover')
     draw(t, cover)
+    reportLabels()
     const f = dest(cover ? '封面.png' : '预览-' + t + '.png')
     fs.writeFileSync(f, canvas.toBuffer('image/png'))
     console.log(f)
@@ -413,6 +418,7 @@ async function main() {
       (noAudio || (a && Math.abs(+a.duration - total) < 0.08)),
     '音画或时间校验未通过',
   )
+  reportLabels()
   fs.renameSync(tmp, finalPath)
   console.log('已验证 ' + finalPath)
 }

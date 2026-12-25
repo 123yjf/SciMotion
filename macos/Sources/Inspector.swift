@@ -136,6 +136,14 @@ struct ComposeForm: View {
                     set: { s in
                       if let v = Voice.allCases.first(where: { $0.label == s }) { desk.voice = v }
                     }))
+                if desk.voice != .none && !desk.voiceChoices.isEmpty {
+                  Rule()
+                  Picker("音色", selection: $desk.voiceIndex) {
+                    ForEach(desk.voiceChoices.indices, id: \.self) { i in
+                      Text(desk.voiceChoices[i]).tag(i)
+                    }
+                  }.padding(.vertical, 6)
+                }
               }
             }.padding(.horizontal, 11).padding(.vertical, 4).background(
               RoundedRectangle(cornerRadius: 10).fill(Color.white)
@@ -173,20 +181,30 @@ struct ComposeForm: View {
               Image(systemName: "sparkles")
               Text(action)
             }
-          }.buttonStyle(AccentButton()).disabled(!desk.ready || !desk.available || !desk.cli)
-            .keyboardShortcut(.return, modifiers: .command)
+          }.buttonStyle(AccentButton()).disabled(
+            !desk.ready || !desk.available || !desk.cli || desk.checking || desk.accessOK == false
+          )
+          .keyboardShortcut(.return, modifiers: .command)
         }
-        Text(desk.available && desk.cli ? "将使用 Codex 在线制作 · 文件保存在本机" : "在线制作需要 Codex，可先试用本地演示")
-          .font(.system(size: 11.5)).foregroundStyle(Color.quiet).padding(.top, 10)
+        HStack {
+          Text(desk.cli ? desk.accessText : "在线制作需要安装 Codex CLI").font(.caption)
+            .foregroundStyle(desk.accessOK == false ? Color.sun : Color.quiet).fixedSize(
+              horizontal: false, vertical: true)
+          Spacer()
+          Button("检查") { desk.checkAccess() }.disabled(
+            !desk.cli || desk.inProgress || desk.checking)
+        }.padding(.top, 8)
       }
-    }.fileImporter(
-      isPresented: $upload, allowedContentTypes: [.data], allowsMultipleSelection: true
-    ) { result in
-      if case .success(let urls) = result {
-        desk.material = ([desk.material] + urls.map { $0.path }).filter { !$0.isEmpty }.joined(
-          separator: "\n")
+    }.onAppear { desk.checkAccess() }.onChange(of: desk.voice) { _, _ in desk.checkAccess() }
+      .onChange(of: desk.kind) { _, _ in desk.checkAccess() }
+      .fileImporter(
+        isPresented: $upload, allowedContentTypes: [.data], allowsMultipleSelection: true
+      ) { result in
+        if case .success(let urls) = result {
+          desk.material = ([desk.material] + urls.map { $0.path }).filter { !$0.isEmpty }.joined(
+            separator: "\n")
+        }
       }
-    }
   }
   var action: String {
     switch desk.kind {
@@ -296,6 +314,13 @@ struct JobPanel: View {
             }
           }
           Rule()
+          ForEach(["voice", "music"], id: \.self) { key in
+            if let text = desk.laneNotes[key] {
+              Label(text, systemImage: key == "voice" ? "waveform" : "music.note")
+                .font(.callout).foregroundStyle(Color.ink).fixedSize(
+                  horizontal: false, vertical: true)
+            }
+          }
           if let progress = desk.fraction, desk.inProgress { ProgressView(value: progress) }
           if desk.resultKind == "partial" {
             Label("需要复核", systemImage: "ear").font(.headline).foregroundStyle(Color.sun)
@@ -332,7 +357,13 @@ struct JobPanel: View {
           ).padding(.vertical, 5)
         }.controlSize(.large).disabled(desk.stopping)
       } else {
-        if let retry = desk.retry {
+        if let p = desk.selected, p.needsAudio && p.hasScene && p.id == desk.jobFolder {
+          Button {
+            desk.compose("recover")
+          } label: {
+            Label("取回原音轨", systemImage: "arrow.down.circle")
+          }.buttonStyle(AccentButton())
+        } else if let retry = desk.retry {
           Button {
             desk.start(retry)
           } label: {
@@ -378,7 +409,7 @@ struct GuideView: View {
         Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
         VStack(alignment: .leading, spacing: 4) {
           Text("SciMotion").font(.title2.bold())
-          Text("0.1.0   ·   本机环境").font(.callout).foregroundStyle(Color.quiet)
+          Text("0.2.0   ·   本机环境").font(.callout).foregroundStyle(Color.quiet)
         }
         Spacer()
         Button("完成") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -386,6 +417,12 @@ struct GuideView: View {
       Rule()
       VStack(spacing: 12) {
         health("Codex 命令行", desk.cli)
+        HStack {
+          Text(desk.accessText).font(.caption)
+          Spacer()
+          Button("重新检查") { desk.checkAccess() }.disabled(desk.checking)
+        }
+
         health("内置动画引擎", engine.exists)
         health(
           "Node 与画布组件", binary("node") != nil && suite.file("node_modules/@napi-rs/canvas").exists)

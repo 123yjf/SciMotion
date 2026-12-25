@@ -25,7 +25,7 @@ mkdir -p "$app/Contents/MacOS" "$engine"/{assets/starter,scripts,node_modules/@n
 node --check Support/worker.cjs
 node Support/icon.cjs
 iconutil -c icns Build/Workshop.iconset -o "$res/Workshop.icns"
-cp -X Support/{worker.cjs,render.sb} "$res/"
+cp -X Support/{worker.cjs,gateway.cjs,receipts.cjs,production.cjs,render.sb} "$res/"
 cp -X Support/Info.plist "$app/Contents/"
 if [[ "$mode" == debug ]]; then
     /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier org.scimotion.studio.debug' "$app/Contents/Info.plist"

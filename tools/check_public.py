@@ -21,7 +21,7 @@ RULES = {
 }
 SENSITIVE_PATH = re.compile(
     r"(^|/)(?:\.env(?:\..*)?|\.npmrc|\.git|\.ssh|\.codex|node_modules|"
-    r"id_(?:rsa|ed25519)|credentials(?:\..*)?|.*\.(?:p12|pfx|pem|key|kdbx|mobileprovision))($|/)",
+    r"id_(?:rsa|ed25519)|credentials(?:\..*)?|.*\.(?:p12|pfx|pem|key|kdbx|dat|latents|wav|mp4|mobileprovision))($|/)",
     re.IGNORECASE,
 )
 BINARY_TYPES = {".png", ".gif", ".jpg", ".jpeg", ".webp", ".ico"}

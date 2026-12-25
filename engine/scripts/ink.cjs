@@ -131,7 +131,100 @@ function pen(c) {
     rect(x - w / 2, y - 0.84 * size, w, size * 1.68, 0.45 * size, bg, stroke, 2)
     label(str, x, y - 0.01 * size, size, fg)
   }
-  return { c, alpha, group, rect, oval, dot, line, polygon, arrow, grad, glow, label, font, tag }
+
+  // Screen-space callouts. Keep a stable side while the point moves.
+  const slots = new Map(),
+    occupied = []
+  let hidden = 0
+  function beginFrame() {
+    occupied.length = 0
+  }
+  function annotate(
+    text,
+    x,
+    y,
+    { id = text, size = 32, gap = 22, avoid = [], lines = [], fg = '#23322d', bg = '#fffdf5' } = {},
+  ) {
+    font(size)
+    const w = Math.ceil(c.measureText(String(text)).width + size),
+      h = Math.ceil(size * 1.6)
+    const sides = [
+      [1, 0],
+      [-1, 0],
+      [0, -1],
+      [0, 1],
+      [1, -1],
+      [-1, -1],
+      [1, 1],
+      [-1, 1],
+    ]
+    const last = slots.get(id)
+    const order = [...sides.keys()]
+    if (last != null) order.unshift(...order.splice(last, 1))
+    for (const slot of order) {
+      const [dx, dy] = sides[slot]
+      const a = Math.round(x + dx * (gap + w / 2) - w / 2),
+        b = Math.round(y + dy * (gap + h / 2) - h / 2)
+      if (a < 60 || b < 192 || a + w > 1860 || b + h > 890) continue
+      const l = a - 8,
+        r = a + w + 8,
+        t = b - 8,
+        u = b + h + 8
+      if ([...occupied, ...avoid].some(([x, y, w, h]) => x < r && x + w > l && y < u && y + h > t))
+        continue
+      // Clip each segment to the padded box, including its end points.
+      if (
+        lines.some(([x1, y1, x2, y2]) => {
+          let lo = 0,
+            hi = 1
+          for (const [p, d, min, max] of [
+            [x1, x2 - x1, l, r],
+            [y1, y2 - y1, t, u],
+          ]) {
+            if (d === 0) {
+              if (p < min || p > max) return false
+              continue
+            }
+            const start = (min - p) / d,
+              end = (max - p) / d
+            lo = Math.max(lo, Math.min(start, end))
+            hi = Math.min(hi, Math.max(start, end))
+          }
+          return lo <= hi
+        })
+      )
+        continue
+      const box = [a, b, w, h]
+      occupied.push(box)
+      slots.set(id, slot)
+      group(() => {
+        rect(a, b, w, h, 10, bg)
+        label(text, a + w / 2, b + h / 2, size, fg)
+      })
+      return box
+    }
+    hidden++
+    return null
+  }
+  return {
+    c,
+    alpha,
+    group,
+    beginFrame,
+    annotate,
+    hiddenLabels: () => hidden,
+    rect,
+    oval,
+    dot,
+    line,
+    polygon,
+    arrow,
+    grad,
+    glow,
+    label,
+    font,
+    tag,
+  }
 }
 function title(p, t, chapter, night = 0) {
   const { rect, label, alpha } = p,

@@ -26,13 +26,17 @@ engine/package-lock.json
 engine/package.json
 engine/scripts/ink.cjs
 engine/scripts/studio.cjs
+engine/tests/recovery.test.cjs
 engine/tests/studio.test.cjs
 macos/Sources/Inspector.swift
 macos/Sources/Main.swift
 macos/Sources/Model.swift
 macos/Sources/Workspace.swift
 macos/Support/Info.plist
+macos/Support/gateway.cjs
 macos/Support/icon.cjs
+macos/Support/production.cjs
+macos/Support/receipts.cjs
 macos/Support/render.sb
 macos/Support/worker.cjs
 macos/Tests/verify.cjs

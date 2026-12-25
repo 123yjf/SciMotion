@@ -67,6 +67,7 @@ struct Brief: Codable {
   var action = "new", topic = "", material = "", audience = "零基础观众", duration = "约 90 秒"
   var audio = "none", kind = "film", source = "", index = 0, change = ""
   var minutes = [3, 1]
+  var voiceIndex = 0
 }
 struct Chapter: Identifiable {
   let id: Int
@@ -82,6 +83,12 @@ struct Project: Identifiable {
   var stamp: Date
   var status: String
   let note: String, summary: String, audio: String
+  let needsAudio: Bool
+  let capturedVoice: Int
+  struct Passage: Identifiable {
+    let id: Int, file: URL, title: String, words: String
+  }
+  let passages: [Passage]
   var source: URL { folder.file("episode.json") }
   var hasScene: Bool { folder.file("scene.cjs").exists }
   var isDraft: Bool { movie?.lastPathComponent.contains("预演") == true }
@@ -90,6 +97,7 @@ struct Project: Identifiable {
   }
   var stateLabel: String {
     if status == "partial" { return "待检查" }
+    if needsAudio && hasScene && status != "running" { return "音轨待取回" }
     if status == "failed" { return "未完成" }
     if status == "cancelled" { return "已停止" }
     if status == "running" { return "制作中" }
@@ -146,7 +154,29 @@ struct Project: Identifiable {
     let tracks = parts.compactMap { $0["file"] as? String }
     let soundOK =
       !tracks.isEmpty && tracks.count == parts.count && tracks.allSatisfy { base.file($0).exists }
-    audio = soundOK ? (doc["music"] == nil ? "voice" : "full") : "none"
+    let intended = meta["audio"] as? String
+    let requested =
+      intended == "full" || intended == "voice"
+      ? intended! : (soundOK ? (doc["music"] == nil ? "voice" : "full") : "none")
+    audio = requested
+    capturedVoice = meta["voiceIndex"] as? Int ?? 0
+    let score = doc["music"] as? String
+    let scoreOK = score.map { base.file($0).exists } ?? false
+    needsAudio =
+      requested != "none"
+      && (!soundOK || (requested == "full" && !scoreOK) || meta["soundPending"] as? Bool == true)
+    passages = parts.enumerated().compactMap { idx, p in
+      guard let ref = p["file"] as? String, ref.hasPrefix("audio/voice-"), !ref.contains(".."),
+        let rows = p["cues"] as? [[Any]]
+      else { return nil }
+      let file = base.file(ref).resolvingSymlinksInPath()
+      guard file.path.hasPrefix(base.resolvingSymlinksInPath().path + "/"), file.exists else {
+        return nil
+      }
+      return Passage(
+        id: idx, file: file, title: "第 \(idx+1) 段",
+        words: rows.compactMap { $0.count > 2 ? $0[2] as? String : nil }.joined(separator: "\n"))
+    }
     let raw = doc["chapters"] as? [[Any]] ?? []
     var items: [Chapter] = []
     if !example {
@@ -231,6 +261,64 @@ enum Inspector { case create, edit, task, offline }
   @Published var editRequest = ""
   @Published var kind: Kind = .film
   @Published var voice: Voice = .none
+  @Published var voiceIndex = 0
+  @Published var voiceChoices: [String] = []
+  @Published var laneNotes: [String: String] = [:]
+  @Published var accessText = "制作前将检查登录和声音服务"
+  @Published var checking = false
+  @Published var accessOK: Bool?
+  private var accessPipe: ProgressPipe?
+  var terminal = false
+  func checkAccess() {
+    guard cli, let node = binary("node"), !inProgress else { return }
+    accessPipe?.stop()
+    let task = ProgressPipe()
+    accessPipe = task
+    checking = true
+    accessText = "正在检查服务，不提交生成任务…"
+    accessOK = nil
+    var b = Brief()
+    b.action = "preflight"
+    b.audio = kind == .film ? voice.rawValue : "none"
+    b.root = root.path
+    do {
+      try task.execute(
+        b, node: node,
+        callback: { [weak self, weak task] e in
+          guard let self, let task, self.accessPipe === task else { return }
+          let msg = e["message"] as? String ?? ""
+          let voices = e["voices"] as? [String] ?? []
+          self.voiceChoices = voices.enumerated().map {
+            "普通话 · " + $0.element + " " + String($0.offset + 1)
+          }
+          if self.voiceIndex >= voices.count { self.voiceIndex = 0 }
+          self.accessOK = e["online"] as? Bool == true && msg.isEmpty
+          self.accessText = msg.isEmpty ? (voices.isEmpty ? "Codex 已登录" : "已登录 · Sound 可用") : msg
+        },
+        done: { [weak self, weak task] _ in
+          guard let self, let task, self.accessPipe === task else { return }
+          self.checking = false
+          if self.accessOK == nil { self.accessText = "服务检查中断，请重新检查。" }
+          self.accessPipe = nil
+        })
+    } catch {
+      checking = false
+      accessText = "服务检查失败，请检查安装。"
+      accessOK = false
+    }
+  }
+  func retake(_ part: Project.Passage, words: String) {
+    guard let p = selected else { return }
+    var b = Brief()
+    b.action = "retake"
+    b.topic = p.title
+    b.source = p.id
+    b.change = words
+    b.index = part.id
+    b.audio = p.audio
+    b.voiceIndex = p.capturedVoice
+    start(b)
+  }
   @Published var heat = 3
   @Published var wash = 1
   @Published var activeShot = 0
@@ -373,6 +461,7 @@ enum Inspector { case create, edit, task, offline }
   func compose(_ action: String) {
     var b = Brief()
     b.action = action
+    b.voiceIndex = voiceIndex
     b.topic = topic.trimmingCharacters(in: .whitespacesAndNewlines)
     b.material = material
     b.audience = audience
@@ -385,13 +474,14 @@ enum Inspector { case create, edit, task, offline }
       b.kind = "film"
       b.audio = "none"
       b.material = ""
-    } else if action == "export" || action == "revise" {
+    } else if action == "export" || action == "revise" || action == "recover" {
       guard let p = selected else { return }
       b.source = p.id
       b.topic = p.title
       b.duration = "保持原时间轴 " + clockText(p.seconds)
       b.kind = "film"
       b.audio = p.audio
+      b.voiceIndex = p.capturedVoice
       b.material = ""
       if action == "revise" {
         guard let c = editing else { return }
@@ -436,7 +526,7 @@ enum Inspector { case create, edit, task, offline }
       issue = Notice("请把选题缩短到 450 字，多余内容可放在补充资料中。")
       return
     }
-    if ["new", "revise"].contains(b.action) {
+    if ["new", "revise", "retake", "recover"].contains(b.action) && !terminal {
       guard cli else {
         issue = Notice("在线制作需要本机 Codex CLI。也可以先从左下角试做本地演示。")
         return
@@ -446,6 +536,13 @@ enum Inspector { case create, edit, task, offline }
       consent.informativeText =
         "选题、材料路径、文件内容和相关工程可能由在线服务处理，并使用当前登录账号的额度。请勿添加机密资料。"
         + (b.audio == "none" ? "" : " 本次还将尝试使用在线声音服务。")
+      if b.action == "recover" {
+        consent.messageText = "取回原有音轨？"
+        consent.informativeText = "只查询已有的 Sound 任务并下载缺少的音轨，不重新生成。将在副本中运行本工程的场景脚本，请只处理可信工程。"
+      } else if b.action == "retake" {
+        consent.messageText = "仅重录选中段落？"
+        consent.informativeText = "修改后的台词将提交至 Sound，可能使用声音额度。其他音轨保留，原工程不变。"
+      }
       consent.addButton(withTitle: "取消")
       consent.addButton(withTitle: "继续制作")
       guard consent.runModal() == .alertSecondButtonReturn else { return }
@@ -481,6 +578,7 @@ enum Inspector { case create, edit, task, offline }
   }
   func stageReset(_ b: Brief) {
     taskLogs = []
+    laneNotes = [:]
     runningTitle = b.topic
     phase = 0
     jobAction = b.action
@@ -492,7 +590,13 @@ enum Inspector { case create, edit, task, offline }
   }
   func event(_ e: [String: Any]) {
     let msg = e["message"] as? String ?? ""
+    if terminal {
+      print(msg)
+      fflush(stdout)
+    }
     switch e["type"] as? String {
+    case "lane":
+      if let lane = e["lane"] as? String { laneNotes[lane] = msg }
     case "project":
       jobFolder = e["path"] as? String
       refresh()
@@ -524,6 +628,11 @@ enum Inspector { case create, edit, task, offline }
     }
     let ok = status == "done" || status == "partial"
     refresh(focus: ok ? jobFolder : nil)
+    if terminal {
+      print("SciMotion · " + status)
+      fflush(stdout)
+      exit(status == "done" ? 0 : status == "partial" ? 2 : 1)
+    }
     if ok && !NSApp.isActive { NSApp.requestUserAttention(.informationalRequest) }
     if ok && jobAction == "new"
       && topic.trimmingCharacters(in: .whitespacesAndNewlines) == target?.topic
