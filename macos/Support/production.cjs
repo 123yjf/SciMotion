@@ -9,8 +9,18 @@ const round = (x) => Number(x.toFixed(3))
 function timecodeParts(doc) {
   const total = doc.parts.reduce((v, p) => v + p.seconds, 0)
   if (!Number.isFinite(total) || total <= 0 || total > 600) throw failed('timeline')
-  // Keep scene boundaries where possible. A segment can be replaced without
-  // submitting the other segments or the instrumental again.
+  // The author may rely on exact scene boundaries, including the silence
+  // between cues. Keep valid parts untouched instead of optimizing their length.
+  if (
+    doc.parts.every(
+      (p) =>
+        p.seconds > 0 &&
+        p.seconds <= 38 &&
+        p.cues.length &&
+        Math.abs(p.seconds * 10 - Math.round(p.seconds * 10)) < 0.001,
+    )
+  )
+    return doc.parts
   const all = []
   let at = 0
   for (const p of doc.parts) {
@@ -49,7 +59,10 @@ function timecodeParts(doc) {
   return groups
 }
 function prepare(doc, mode) {
-  doc.parts = timecodeParts(doc).map((p, i) => ({ ...p, file: 'audio/voice-' + (i + 1) + '.wav' }))
+  const grouped = timecodeParts(doc)
+  if (grouped !== doc.parts && doc.sceneSeconds == null)
+    doc.sceneSeconds = doc.parts.map((p) => p.seconds)
+  doc.parts = grouped.map((p, i) => ({ ...p, file: 'audio/voice-' + (i + 1) + '.wav' }))
   if (mode === 'full') {
     doc.music = 'audio/score.wav'
     doc.musicLUFS = -30
@@ -73,7 +86,7 @@ function tracks(doc, mode, voice) {
         caption: {
           language: 'zh',
           description:
-            '用清晰自然的标准普通话讲解。干净近讲干声，语气亲切，按照标注的时间逐句说完，注意声调、卷舌和停顿，读准每一个字。音量均匀，末字完整收住。',
+            '全程由同一人用标准普通话连贯讲述，音色、音高与语速自然稳定。提问和解答保持同一个声音。录音棚近讲干声，按标注时间逐句读准，停顿自然，末字完整。',
         },
         transcript,
       },

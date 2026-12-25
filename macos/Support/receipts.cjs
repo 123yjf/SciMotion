@@ -234,6 +234,12 @@ class Receipts {
         try {
           reply = await this.api.call('get_audio_result', { task_id: data.id })
         } catch {
+          // A transfer lost after confirmed completion remains recoverable.
+          // Stop this run. A later explicit recovery may fetch the same files.
+          if (['ready', 'saved', 'download'].includes(data.phase)) {
+            write({ phase: 'download' })
+            throw failed('download')
+          }
           write({ phase: 'lookupFailed' })
           throw failed('lookupFailed')
         }

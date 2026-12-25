@@ -281,6 +281,33 @@ function mixAudio() {
   return wav
 }
 
+// A long narration may use a different number of clips than the source
+// animation. Project the same absolute captions back onto the author's clock.
+function drawingEpisode() {
+  if (ep.sceneSeconds == null) return ep
+  const times = ep.sceneSeconds
+  check(
+    Array.isArray(times) && times.length && times.every((n) => Number.isFinite(n) && n > 0),
+    '原分镜时间轴有误',
+  )
+  const ms = (x) => Math.round(x * 1000)
+  let at = 0,
+    i = 0
+  const visual = times.map((seconds) => {
+    const start = at,
+      end = at + ms(seconds),
+      rows = []
+    while (i < cues.length && ms(cues[i][0]) < end) {
+      const [a, b, text] = cues[i++]
+      check(ms(a) >= start && ms(b) <= end, '字幕跨越原分镜段落')
+      rows.push([(ms(a) - start) / 1000, (ms(b) - start) / 1000, text])
+    }
+    at = end
+    return { seconds, cues: rows }
+  })
+  check(i === cues.length && at === ms(total), '原分镜时长与音轨不匹配')
+  return { ...ep, parts: visual }
+}
 async function main() {
   summary()
   if (op === 'text') {
@@ -292,7 +319,8 @@ async function main() {
     return
   }
   const mod = require(here('scene.cjs'))
-  if (mod.verify) console.log(mod.verify(ep))
+  const visual = drawingEpisode()
+  if (mod.verify) console.log(mod.verify(visual))
   if (op === 'check') {
     if (!silent) validate()
     return
@@ -309,7 +337,7 @@ async function main() {
   ctx.scale(width / 1920, width / 1920)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  const env = { ...ink, ...pen, ep, root, total, here, width, height }
+  const env = { ...ink, ...pen, ep: visual, root, total, here, width, height }
   const scene = await mod.prepare(env)
   function draw(t, cover = false) {
     const chapter = latest(t),

@@ -196,7 +196,7 @@ function instruction() {
     req.action === 'revise'
       ? '只改选中镜头，保持总时长和其他段落、文件名、其他台词与画面不变。'
       : '先写 episode.json，标题和画面必须针对本题。首句让人先猜，最后回到问题给出答案，区分假设与实测。每句短而自然，写清来源。',
-    '每段和总时长精确到 0.1 秒。每段 16 到 35 秒，台词分成多条不重叠的 cues，段内以零为起点。每秒约四个汉字，结尾留 0.4 秒。避免生僻字和易混多音字，口播用自然汉语读数。按指定片长编排，时间轴连续。播放帧率 30。',
+    '每段和总时长精确到 0.1 秒。每段 16 到 35 秒，台词分成多条不重叠的 cues，段内以零为起点。每秒约四个汉字，结尾留 0.4 秒。避免生僻字和易混多音字，如用横排和竖排讲解方阵，口播用自然汉语读数。按指定片长编排，时间轴连续。播放帧率 30。',
     req.kind === 'text'
       ? '只写清单，必须含完整分镜和口播。'
       : '再写 scene.cjs。用动画引擎画笔，跟随移动的注释用 annotate，其他用固定图例，避免文字盖住关键线条。用直观动态原理演示，注意字幕区。用 node 调用引擎 check . --silent 和 still 抽查关键帧和运动途中的临界帧并修正问题。不得执行其他场景或安装依赖。',
@@ -555,6 +555,11 @@ async function start(request) {
       })
     }
     atomic(docfile, doc)
+    // Validate the final production manifest before any new audio submission.
+    if (author || retake) {
+      update(2, '核对配音分段与原分镜的时间轴')
+      await local('check', { silent: true })
+    }
     if (jobFile) save(jobFile, { phase: 'sound', project: key })
     state({ soundPending: true })
     update(3, restore ? '取回已有音轨，不创建新的声音任务' : '分段处理声音，已完成的音轨将复用')

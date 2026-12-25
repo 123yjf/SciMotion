@@ -277,3 +277,73 @@ test('a missing download keeps the rest of the authorized timeline recoverable',
     authorized.slice(0, 3).map(([out]) => [out, false]),
   )
 })
+
+test('a second outage while refreshing a confirmed file never creates a new job', async (t) => {
+  const st = env(t)
+  st.failures = 1
+  st.response = (op) => {
+    if (op === 'get_audio_result') throw Error('network offline')
+    return receipt
+  }
+  await assert.rejects(st.store().obtain(key, sample, { allowNew: true }), { code: 'download' })
+  st.response = () => receipt
+  assert.deepEqual(fs.readFileSync(await st.store().obtain(key, sample)), audio)
+  assert.deepEqual(st.calls, ['extend_audio', 'get_audio_result', 'get_audio_result'])
+})
+test('two authored 30 s parts retain their exact cues, attributes and boundaries', () => {
+  const part = {
+    seconds: 30,
+    cues: [
+      [0, 4, '问'],
+      [24, 26.6, '想'],
+      [26.7, 29.6, '答'],
+    ],
+    marker: 8,
+  }
+  const input = [part, part]
+  const result = prepare({ parts: structuredClone(input) }, 'full')
+  assert.deepEqual(
+    result.parts.map(({ file, ...rest }) => rest),
+    input,
+  )
+  assert.equal(result.sceneSeconds, undefined)
+})
+test('long audio is split independently of scene validation and frame preparation', (t) => {
+  const { execFileSync } = require('node:child_process')
+  const dir = env(t).root
+  const p = {
+    seconds: 60,
+    cues: [
+      [0, 5, '一'],
+      [25, 29, '二'],
+      [31, 34, '三'],
+      [51, 59, '四'],
+    ],
+  }
+  const ep = prepare({ title: '测试', fps: 30, parts: [p], chapters: [[0, '测试']] }, 'voice')
+  assert.equal(ep.parts.length, 2)
+  const dest = path.join(dir, 'episode.json')
+  fs.writeFileSync(dest, JSON.stringify(ep))
+  fs.writeFileSync(
+    path.join(dir, 'scene.cjs'),
+    "const verify=ep=>require('node:assert/strict').deepEqual(ep.parts," +
+      JSON.stringify([p]) +
+      ');exports.verify=verify;exports.prepare=async a=>{verify(a.ep);return ()=>({})}',
+  )
+  const run = (op) =>
+    execFileSync(
+      process.execPath,
+      [
+        path.join(__dirname, '../scripts/studio.cjs'),
+        op,
+        dir,
+        ...(op === 'check' ? ['--silent'] : ['30', '480']),
+      ],
+      { stdio: 'pipe' },
+    )
+  run('check')
+  run('still')
+  ep.sceneSeconds = [26, 34]
+  fs.writeFileSync(dest, JSON.stringify(ep))
+  assert.throws(() => run('check'))
+})
